@@ -151,6 +151,15 @@ Move an existing real skill directory (e.g. `~/.claude/skills/foo`) into the rep
 
 Link an opt-in skill into `~/.claude/skills/`, or remove a managed link (the skill stays in the repo). Both refuse to touch anything they don't manage: a real directory or a symlink pointing outside the repo is never clobbered or removed.
 
+### `skillsync link <skill> --project [path]` / `skillsync unlink <skill> --project [path]`
+
+Link a shared skill into a **project's** `.claude/skills/` instead of the global directory. The path defaults to the current directory and is walked up to the nearest `.git`, so it works from anywhere inside the project. Because the symlink contains a machine-specific absolute path, it must never be committed: `link --project` also appends `.claude/skills/<skill>` to the project's `.gitignore` (idempotently — no duplicates, existing lines untouched, file created if missing). `unlink --project` removes the link and the `.gitignore` line again. The same refuse-to-clobber rules apply as for global links.
+
+```sh
+cd ~/code/my-laravel-app
+skillsync link laravel-conventions --project
+```
+
 ### `skillsync status`
 
 Repo path, active profile, git state (dirty files, ahead/behind), a per-skill link table (auto/opt-in, linked/broken), and any unmanaged entries.
@@ -178,10 +187,6 @@ skillsync push
 # machine B
 skillsync sync                  # zsh-tricks appears, linked
 ```
-
-## Design note: project links (planned, not in v1)
-
-`skillsync link <skill> --project [path]` will symlink a shared skill into a project's `.claude/skills/` and idempotently append the link path to that project's `.gitignore` (the symlink contains a machine-specific absolute path, so the link must stay out of the project repo while the skill content stays in the skills repo). The design lives in `src/project_link.rs` as a documented stub; it is deliberately unimplemented and untested in v1.
 
 ## Development
 

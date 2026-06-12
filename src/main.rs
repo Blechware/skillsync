@@ -74,11 +74,17 @@ enum Command {
     Link {
         /// Skill name
         skill: String,
+        /// Link into a project's .claude/skills/ instead (default: current dir)
+        #[arg(long, value_name = "PATH", num_args = 0..=1, default_missing_value = ".")]
+        project: Option<PathBuf>,
     },
     /// Remove a managed symlink from the Claude skills dir
     Unlink {
         /// Skill name
         skill: String,
+        /// Unlink from a project's .claude/skills/ instead (default: current dir)
+        #[arg(long, value_name = "PATH", num_args = 0..=1, default_missing_value = ".")]
+        project: Option<PathBuf>,
     },
     /// Show repo, git, and link state
     Status,
@@ -120,11 +126,25 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Adopt { ref path, register } => {
             commands::adopt::run(&settings(&cli.repo, &cli.skills_dir)?, path, register)
         }
-        Command::Link { ref skill } => {
-            commands::link::link(&settings(&cli.repo, &cli.skills_dir)?, skill)
+        Command::Link {
+            ref skill,
+            ref project,
+        } => {
+            let settings = settings(&cli.repo, &cli.skills_dir)?;
+            match project {
+                Some(path) => project_link::link(&settings, skill, path),
+                None => commands::link::link(&settings, skill),
+            }
         }
-        Command::Unlink { ref skill } => {
-            commands::link::unlink(&settings(&cli.repo, &cli.skills_dir)?, skill)
+        Command::Unlink {
+            ref skill,
+            ref project,
+        } => {
+            let settings = settings(&cli.repo, &cli.skills_dir)?;
+            match project {
+                Some(path) => project_link::unlink(&settings, skill, path),
+                None => commands::link::unlink(&settings, skill),
+            }
         }
         Command::Status => commands::status::run(&settings(&cli.repo, &cli.skills_dir)?),
         Command::List => commands::list::run(&settings(&cli.repo, &cli.skills_dir)?),

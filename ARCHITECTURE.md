@@ -50,11 +50,15 @@ One file per subcommand in `src/commands/`:
 | `add.rs` | `add` | Validate the name, scaffold `SKILL.md`, register in the manifest, link. |
 | `adopt.rs` | `adopt` | Move a real directory into the repo, leave a symlink behind, optionally register it. |
 | `link.rs` | `link` / `unlink` | Create or remove one managed symlink, refusing to clobber unmanaged entries. |
+| `../project_link.rs` | `link` / `unlink` `--project` | Same, but into a project's `.claude/skills/`, plus idempotent `.gitignore` handling. |
 | `status.rs` | `status` | Read-only report: paths, git state, link table, unmanaged entries. |
 | `list.rs` | `list` | Read-only table of skills with their description's first line. |
 
-`src/project_link.rs` is a deliberate stub: the design notes for the
-planned `link --project` feature, with no code.
+`src/project_link.rs` implements the `--project` variant of `link` and
+`unlink`: it resolves the project root by walking up to the nearest
+`.git`, reuses the linker's classify/create rules, and keeps the
+project's `.gitignore` in sync (the link is machine-specific, so it must
+never be committed to the project).
 
 ## The tests (start here)
 
