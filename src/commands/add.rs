@@ -27,9 +27,13 @@ pub fn run(settings: &Settings, name: &str, auto_link: bool) -> Result<()> {
 
     let manifest_path = settings.manifest_path();
     let mut manifest = Manifest::load(&manifest_path)?;
-    manifest
-        .skills
-        .insert(name.to_string(), SkillEntry { auto_link });
+    manifest.skills.insert(
+        name.to_string(),
+        SkillEntry {
+            auto_link,
+            ..Default::default()
+        },
+    );
     manifest.save(&manifest_path)?;
 
     crate::commands::link::link(settings, name)?;

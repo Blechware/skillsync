@@ -29,6 +29,9 @@ short version: **the test suite is the spec.** If you change something and
   *effective auto-link set*: all `auto_link: true` skills, plus the active
   profile's `include` list, minus its `exclude` list. Also validates skill
   names and finds skill directories missing from the manifest.
+- **`src/fsutil.rs`** and **`src/skillmd.rs`** — tiny shared helpers: a
+  recursive directory copy (with a top-level `.git` exclusion for
+  imports) and a reader for `SKILL.md` frontmatter fields.
 - **`src/linker.rs`** — everything about symlinks. Its central idea is
   classifying each entry in `~/.claude/skills/` as one of three things:
   `Missing` (nothing there), `Managed` (a symlink into the repo, possibly
@@ -48,6 +51,8 @@ One file per subcommand in `src/commands/`:
 | `sync.rs` | `sync` | Refuse if the repo is dirty; otherwise pull fast-forward-only and run `reconcile()`. |
 | `push.rs` | `push` | Stage `skills/` + `manifest.yaml`, commit, fast-forward from the remote, push; abort cleanly if histories diverged. |
 | `add.rs` | `add` | Validate the name, scaffold `SKILL.md`, register in the manifest, link. |
+| `import.rs` | `import` | Shallow-clone a URL, vendor the skill into `skills/` (no `.git`), record the source in the manifest, link. |
+| `update.rs` | `update` | Re-fetch an imported skill from its recorded source URL and replace the vendored copy (refusing over local edits). |
 | `adopt.rs` | `adopt` | Move a real directory into the repo, leave a symlink behind, optionally register it. |
 | `link.rs` | `link` / `unlink` | Create or remove one managed symlink, refusing to clobber unmanaged entries. |
 | `../project_link.rs` | `link` / `unlink` `--project` | Same, but into a project's `.claude/skills/`, plus idempotent `.gitignore` handling. |

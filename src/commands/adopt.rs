@@ -66,9 +66,13 @@ pub fn run(settings: &Settings, path: &Path, register: bool) -> Result<()> {
     if register {
         let manifest_path = settings.manifest_path();
         let mut manifest = Manifest::load(&manifest_path)?;
-        manifest
-            .skills
-            .insert(name.clone(), SkillEntry { auto_link: true });
+        manifest.skills.insert(
+            name.clone(),
+            SkillEntry {
+                auto_link: true,
+                ..Default::default()
+            },
+        );
         manifest.save(&manifest_path)?;
         println!("Registered '{name}' in the manifest with auto_link: true.");
     } else {
@@ -86,25 +90,10 @@ fn move_dir(source: &Path, dest: &Path) -> Result<()> {
     match std::fs::rename(source, dest) {
         Ok(()) => Ok(()),
         Err(_) => {
-            copy_dir_recursive(source, dest)?;
+            crate::fsutil::copy_dir_recursive(source, dest, &[])?;
             std::fs::remove_dir_all(source)
                 .with_context(|| format!("could not remove {}", source.display()))?;
             Ok(())
         }
     }
-}
-
-fn copy_dir_recursive(source: &Path, dest: &Path) -> Result<()> {
-    std::fs::create_dir_all(dest)?;
-    for entry in std::fs::read_dir(source)? {
-        let entry = entry?;
-        let target = dest.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir_recursive(&entry.path(), &target)?;
-        } else {
-            std::fs::copy(entry.path(), &target)
-                .with_context(|| format!("could not copy {}", entry.path().display()))?;
-        }
-    }
-    Ok(())
 }

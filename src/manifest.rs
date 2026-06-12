@@ -27,6 +27,14 @@ pub struct Manifest {
 pub struct SkillEntry {
     #[serde(default)]
     pub auto_link: bool,
+    /// Git URL this skill was imported from (`skillsync import`); used by
+    /// `skillsync update` to re-fetch it. Absent for home-grown skills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Subdirectory inside the source repo that holds the skill, when it
+    /// was imported with `--path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -224,6 +232,48 @@ profiles:
         let manifest = Manifest::parse("version: 1\nskills: {}\n").unwrap();
         assert!(manifest.profiles.is_empty());
         assert!(manifest.effective_auto_link(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn manifest_without_source_fields_still_parses() {
+        let manifest = Manifest::parse(SAMPLE).unwrap();
+        assert_eq!(manifest.skills["pdf-tricks"].source, None);
+        assert_eq!(manifest.skills["pdf-tricks"].source_path, None);
+    }
+
+    #[test]
+    fn source_fields_round_trip_and_stay_off_unsourced_skills() {
+        let mut manifest = Manifest::new();
+        manifest.skills.insert(
+            "imported".to_string(),
+            SkillEntry {
+                auto_link: true,
+                source: Some("https://example.com/repo.git".to_string()),
+                source_path: Some("skills/imported".to_string()),
+            },
+        );
+        manifest.skills.insert(
+            "home-grown".to_string(),
+            SkillEntry {
+                auto_link: true,
+                ..Default::default()
+            },
+        );
+
+        let text = serde_yaml::to_string(&manifest).unwrap();
+        let back = Manifest::parse(&text).unwrap();
+        assert_eq!(
+            back.skills["imported"].source.as_deref(),
+            Some("https://example.com/repo.git")
+        );
+        assert_eq!(
+            back.skills["imported"].source_path.as_deref(),
+            Some("skills/imported")
+        );
+        // Skills without a source must not get source keys in the YAML.
+        let home_grown_section = text.split("home-grown:").nth(1).unwrap();
+        let before_next_key = home_grown_section.split("imported:").next().unwrap();
+        assert!(!before_next_key.contains("source"), "yaml was: {text}");
     }
 
     #[test]
