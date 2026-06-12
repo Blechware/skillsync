@@ -143,6 +143,21 @@ Stage everything under `skills/` and `manifest.yaml`, commit (default message `s
 
 Scaffold `skills/<name>/SKILL.md` with a frontmatter template, register the skill in the manifest (`auto_link: true` unless `--no-auto-link`), and link it. Names must be lowercase alphanumeric with hyphens. Reminds you to `skillsync push`.
 
+### `skillsync import <git-url> [--name <n>] [--path <subdir>] [--no-auto-link]`
+
+Vendor a skill from any git repository: shallow-clone the URL, copy the skill content into your repo's `skills/` (the upstream `.git` is not copied — your repo stays the single source of truth), register it in the manifest with the source URL recorded, and link it. Works when `SKILL.md` sits at the repo root; for collection repos, point at one skill with `--path skills/foo` (the error message lists the candidates it found). The name comes from `--name`, else the SKILL.md frontmatter, else the repo name.
+
+```yaml
+# what import writes into manifest.yaml
+cool-skill:
+  auto_link: true
+  source: https://github.com/someone/cool-skill
+```
+
+### `skillsync update <skill>`
+
+Re-fetch an imported skill from its recorded `source` URL and replace the vendored copy, showing what changed. Refuses if the skill has uncommitted local edits (push or discard them first) and for skills without a `source`. Like all edits, the refresh is local until you `skillsync push`.
+
 ### `skillsync adopt <path> [--register]`
 
 Move an existing real skill directory (e.g. `~/.claude/skills/foo`) into the repo's `skills/` and leave a symlink behind at the original location, so nothing breaks. With `--register` it is also added to the manifest with `auto_link: true`. Refuses if the repo already has a skill with that name.

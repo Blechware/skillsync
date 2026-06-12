@@ -3,10 +3,12 @@
 mod commands;
 mod config;
 mod errors;
+mod fsutil;
 mod git;
 mod linker;
 mod manifest;
 mod project_link;
+mod skillmd;
 
 use std::path::PathBuf;
 
@@ -61,6 +63,25 @@ enum Command {
         /// Register the skill as opt-in instead of auto-link
         #[arg(long)]
         no_auto_link: bool,
+    },
+    /// Import a skill from a git repository URL (vendored snapshot)
+    Import {
+        /// Git URL of the repo containing the skill
+        url: String,
+        /// Skill name (default: SKILL.md frontmatter name, then repo name)
+        #[arg(long)]
+        name: Option<String>,
+        /// Subdirectory inside the repo that holds the skill
+        #[arg(long, value_name = "SUBDIR")]
+        path: Option<String>,
+        /// Register the skill as opt-in instead of auto-link
+        #[arg(long)]
+        no_auto_link: bool,
+    },
+    /// Re-fetch an imported skill from its recorded source URL
+    Update {
+        /// Skill name
+        skill: String,
     },
     /// Move an existing skill directory into the repo, leaving a symlink
     Adopt {
@@ -123,6 +144,21 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             ref name,
             no_auto_link,
         } => commands::add::run(&settings(&cli.repo, &cli.skills_dir)?, name, !no_auto_link),
+        Command::Import {
+            ref url,
+            ref name,
+            ref path,
+            no_auto_link,
+        } => commands::import::run(
+            &settings(&cli.repo, &cli.skills_dir)?,
+            url,
+            name.as_deref(),
+            path.as_deref(),
+            !no_auto_link,
+        ),
+        Command::Update { ref skill } => {
+            commands::update::run(&settings(&cli.repo, &cli.skills_dir)?, skill)
+        }
         Command::Adopt { ref path, register } => {
             commands::adopt::run(&settings(&cli.repo, &cli.skills_dir)?, path, register)
         }

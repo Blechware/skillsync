@@ -3,12 +3,14 @@
 
 pub mod add;
 pub mod adopt;
+pub mod import;
 pub mod init;
 pub mod link;
 pub mod list;
 pub mod push;
 pub mod status;
 pub mod sync;
+pub mod update;
 
 use crate::manifest::Manifest;
 use std::path::Path;
