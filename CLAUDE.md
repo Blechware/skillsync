@@ -26,8 +26,10 @@ Guidance for Claude Code when working in this repository.
   and the command that fixes it. Exit codes: 0 success, 1 user-correctable,
   2 unexpected.
 - **Symlinks only, never copy skill content.** v1 targets Linux/macOS.
-- The project-link feature (`link --project`) is a designed-but-unbuilt
-  stub in `src/project_link.rs`; do not implement or test it unless asked.
+- The project-link feature (`link <skill> --project [path]`) is implemented
+  in `src/project_link.rs` (originally a v1 design stub): it links into a
+  project's `.claude/skills/` and keeps the project's `.gitignore` in sync,
+  idempotently. Tests live in `tests/project_link_test.rs`.
 
 ## Original specification
 
