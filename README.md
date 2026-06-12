@@ -147,6 +147,14 @@ Scaffold `skills/<name>/SKILL.md` with a frontmatter template, register the skil
 
 Vendor a skill from any git repository: shallow-clone the URL, copy the skill content into your repo's `skills/` (the upstream `.git` is not copied — your repo stays the single source of truth), register it in the manifest with the source URL recorded, and link it. Works when `SKILL.md` sits at the repo root; for collection repos, point at one skill with `--path skills/foo` (the error message lists the candidates it found). The name comes from `--name`, else the SKILL.md frontmatter, else the repo name.
 
+You can also paste a GitHub/GitLab **web URL** straight from the browser — blob or tree links, however deeply nested:
+
+```sh
+skillsync import https://github.com/mattpocock/skills/blob/main/skills/productivity/grill-me/SKILL.md
+```
+
+skillsync splits it into the clone URL, the branch, and the `--path` automatically (and records the branch as `source_ref` so `update` fetches the same one).
+
 ```yaml
 # what import writes into manifest.yaml
 cool-skill:

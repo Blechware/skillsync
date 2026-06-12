@@ -21,6 +21,7 @@ pub fn run(settings: &Settings, skill: &str) -> Result<()> {
         );
     };
     let sub_path = entry.source_path.clone();
+    let branch = entry.source_ref.clone();
 
     // Never overwrite local edits silently - same protection as `sync`.
     let repo = GitRepo::new(&settings.repo_path);
@@ -36,7 +37,7 @@ pub fn run(settings: &Settings, skill: &str) -> Result<()> {
     let tmp = tempfile::tempdir().context("could not create a temporary directory")?;
     let clone_dir = tmp.path().join("update");
     println!("Fetching {source} ...");
-    let clone = git::clone_shallow(&source, &clone_dir)?;
+    let clone = git::clone_shallow(&source, &clone_dir, branch.as_deref())?;
     if !clone.success {
         user_bail!(
             "could not clone {source}:\n  {}\nCheck that the source still exists, or fix the `source` of '{skill}' in manifest.yaml.",

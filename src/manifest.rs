@@ -35,6 +35,10 @@ pub struct SkillEntry {
     /// was imported with `--path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_path: Option<String>,
+    /// Branch of the source repo, when the skill was imported from a web
+    /// URL that pinned one (e.g. .../tree/dev/...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_ref: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -250,6 +254,7 @@ profiles:
                 auto_link: true,
                 source: Some("https://example.com/repo.git".to_string()),
                 source_path: Some("skills/imported".to_string()),
+                source_ref: Some("main".to_string()),
             },
         );
         manifest.skills.insert(
@@ -270,6 +275,7 @@ profiles:
             back.skills["imported"].source_path.as_deref(),
             Some("skills/imported")
         );
+        assert_eq!(back.skills["imported"].source_ref.as_deref(), Some("main"));
         // Skills without a source must not get source keys in the YAML.
         let home_grown_section = text.split("home-grown:").nth(1).unwrap();
         let before_next_key = home_grown_section.split("imported:").next().unwrap();

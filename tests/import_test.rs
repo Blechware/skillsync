@@ -172,6 +172,102 @@ fn import_with_path_pulls_one_skill_out_of_a_collection() {
 }
 
 #[test]
+fn import_with_a_deeply_nested_path_works() {
+    let world = World::new();
+    world.init();
+    let upstream = create_upstream(
+        &world,
+        "collection",
+        &[(
+            "skills/productivity/grill-me/SKILL.md",
+            "---\nname: grill-me\ndescription: nested three levels deep\n---\n",
+        )],
+    );
+
+    world
+        .skillsync(&[
+            "import",
+            upstream.to_str().unwrap(),
+            "--path",
+            "skills/productivity/grill-me",
+        ])
+        .assert()
+        .success();
+
+    assert!(world.repo.join("skills/grill-me/SKILL.md").is_file());
+    let manifest = std::fs::read_to_string(world.repo.join("manifest.yaml")).unwrap();
+    assert!(
+        manifest.contains("source_path: skills/productivity/grill-me"),
+        "manifest: {manifest}"
+    );
+}
+
+#[test]
+fn import_suggestions_include_deeply_nested_skills() {
+    let world = World::new();
+    world.init();
+    let upstream = create_upstream(
+        &world,
+        "collection",
+        &[(
+            "skills/productivity/grill-me/SKILL.md",
+            "---\nname: grill-me\n---\n",
+        )],
+    );
+
+    world
+        .skillsync(&["import", upstream.to_str().unwrap()])
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(contains("--path skills/productivity/grill-me"));
+}
+
+#[test]
+fn update_uses_the_recorded_source_ref_branch() {
+    let world = World::new();
+    world.init();
+    let upstream = create_upstream(&world, "upstream-repo", &[("SKILL.md", ROOT_SKILL_MD)]);
+    // A side branch with different content; the default branch keeps v1.
+    world.git(&upstream, &["checkout", "-q", "-b", "stable"]);
+    write_upstream_files(
+        &world,
+        &upstream,
+        &[(
+            "SKILL.md",
+            "---\nname: cool-skill\ndescription: stable branch\n---\n",
+        )],
+    );
+    world.git(&upstream, &["checkout", "-q", "main"]);
+
+    world
+        .skillsync(&["import", upstream.to_str().unwrap()])
+        .assert()
+        .success();
+    // Pin the import to the stable branch, as a web URL import would.
+    let manifest_path = world.repo.join("manifest.yaml");
+    let manifest = std::fs::read_to_string(&manifest_path).unwrap();
+    std::fs::write(
+        &manifest_path,
+        manifest.replace("auto_link: true", "auto_link: true\n    source_ref: stable"),
+    )
+    .unwrap();
+    world.skillsync(&["push"]).assert().success();
+
+    world
+        .skillsync(&["update", "cool-skill"])
+        .assert()
+        .success()
+        .stdout(contains("Updated 'cool-skill'"));
+
+    let skill_md = std::fs::read_to_string(world.repo.join("skills/cool-skill/SKILL.md")).unwrap();
+    assert!(
+        skill_md.contains("stable branch"),
+        "update should fetch the pinned branch, got: {skill_md}"
+    );
+}
+
+#[test]
 fn import_without_skill_md_suggests_path_candidates() {
     let world = World::new();
     world.init();

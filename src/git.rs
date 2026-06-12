@@ -37,12 +37,17 @@ fn run_git(args: &[&str], cwd: Option<&Path>) -> Result<GitResult> {
     })
 }
 
-/// `git clone --depth 1 <url> <dest>` into a caller-provided directory.
-/// Returns the raw result so callers can turn failures (typo'd URL, no
-/// access) into friendly user errors.
-pub fn clone_shallow(url: &str, dest: &Path) -> Result<GitResult> {
+/// `git clone --depth 1 [--branch <b>] <url> <dest>` into a caller-provided
+/// directory. Returns the raw result so callers can turn failures (typo'd
+/// URL, no access) into friendly user errors.
+pub fn clone_shallow(url: &str, dest: &Path, branch: Option<&str>) -> Result<GitResult> {
     let dest_str = dest.to_string_lossy();
-    run_git(&["clone", "--depth", "1", url, &dest_str], None)
+    let mut args = vec!["clone", "--depth", "1"];
+    if let Some(branch) = branch {
+        args.extend_from_slice(&["--branch", branch]);
+    }
+    args.extend_from_slice(&[url, &dest_str]);
+    run_git(&args, None)
 }
 
 impl GitRepo {
