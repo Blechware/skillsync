@@ -74,8 +74,54 @@ Paths can be overridden per invocation; precedence is **flag > environment varia
 Requires a Rust toolchain (https://rustup.rs) and `git` on your PATH.
 
 ```sh
+# from a clone of this repo
 cargo install --path .
+
+# or straight from GitHub, no clone needed
+cargo install --git https://github.com/Blechware/skillsync
 ```
+
+`cargo install` puts the binary in `~/.cargo/bin`. The rustup installer
+normally adds that directory to your PATH for new shells; if `skillsync`
+is not found, add it yourself:
+
+```sh
+# bash / zsh — add to ~/.bashrc or ~/.zshrc
+export PATH="$HOME/.cargo/bin:$PATH"
+
+# fish
+fish_add_path ~/.cargo/bin
+```
+
+Then open a new shell (or `source ~/.cargo/env`) and check with
+`skillsync --version`.
+
+## Setting up another machine
+
+The skills repo only has to be bootstrapped once (the first `init` against
+an empty repo does that). Every machine after that is three steps:
+
+```sh
+# 1. install rust if the machine doesn't have it
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 2. install skillsync
+cargo install --git https://github.com/Blechware/skillsync
+
+# 3. clone your skills repo and link everything
+skillsync init git@github.com:Blechware/claude-skills.git
+```
+
+`init` clones the repo to `~/.claude-skills`, writes the local config, and
+symlinks every `auto_link: true` skill into `~/.claude/skills/` — Claude
+Code picks them up immediately. If this machine should use a profile from
+the manifest, pass it: `skillsync init <url> --profile work`.
+
+From then on the routine is: `skillsync sync` to pull what you changed
+elsewhere, `skillsync push` after editing skills here. If the machine
+already has skills as real directories in `~/.claude/skills/`, move each
+one into the shared repo with `skillsync adopt ~/.claude/skills/<name>
+--register` and push.
 
 ## Commands
 
