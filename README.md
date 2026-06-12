@@ -1,0 +1,148 @@
+# skillsync
+
+Sync your personal [Claude Code](https://claude.com/claude-code) skills across machines with a single git repository as the source of truth.
+
+## The mental model
+
+```
+  GitHub / any git remote
+  ┌─────────────────────────┐
+  │  your skills repo       │
+  │    skills/              │
+  │      pdf-tricks/        │
+  │      laravel-.../       │
+  │    manifest.yaml        │
+  └───────────┬─────────────┘
+              │  git clone / pull / push  (skillsync init / sync / push)
+              ▼
+  ~/.claude-skills/                        ← a normal git clone
+    skills/
+      pdf-tricks/SKILL.md
+      laravel-conventions/SKILL.md
+    manifest.yaml
+              ▲
+              │  symlinks (never copies)
+  ~/.claude/skills/
+    pdf-tricks         → ~/.claude-skills/skills/pdf-tricks
+    laravel-conventions→ ~/.claude-skills/skills/laravel-conventions
+    my-private-skill/  ← a real directory: skillsync never touches it
+```
+
+- **The repo is the source of truth.** Every linked skill in `~/.claude/skills/` is a symlink into the repo's working tree. Editing a skill (by hand or by Claude) edits the repo directly; `skillsync push` publishes it, `skillsync sync` on another machine picks it up.
+- **Symlinks only, never copies.** There is exactly one copy of each skill per machine, so nothing can drift. (v1 targets Linux and macOS.)
+- **Unmanaged entries are sacred.** Anything in `~/.claude/skills/` that is a real directory, a regular file, or a symlink pointing somewhere else is reported as "unmanaged" and never created, modified, or deleted by skillsync.
+
+### manifest.yaml
+
+The manifest, in the repo root, decides what gets linked where:
+
+```yaml
+version: 1
+skills:
+  pdf-tricks:
+    auto_link: true     # linked on every machine by `sync`
+  laravel-conventions:
+    auto_link: false    # opt-in: link it explicitly with `skillsync link`
+profiles:               # optional per-machine adjustments
+  work:
+    include: [laravel-conventions]   # adds opt-in skills to the auto set
+  home:
+    exclude: [work-only-skill]       # removes auto-link skills from the set
+```
+
+A machine activates a profile in its local config (or with `skillsync init --profile work`). A skill directory that exists in `skills/` but is missing from the manifest is treated as `auto_link: false` and triggers a warning.
+
+### Local config
+
+`init` writes `~/.config/skillsync/config.toml`:
+
+```toml
+repo_path = "/home/you/.claude-skills"
+claude_skills_dir = "/home/you/.claude/skills"
+profile = "work"   # optional
+```
+
+Paths can be overridden per invocation; precedence is **flag > environment variable > config file > default**:
+
+| Setting | Flag | Env var | Default |
+|---|---|---|---|
+| repo path | `--repo` (or `init --path`) | `SKILLSYNC_REPO` | `~/.claude-skills` |
+| Claude skills dir | `--skills-dir` | `SKILLSYNC_SKILLS_DIR` | `~/.claude/skills` |
+
+## Install
+
+Requires a Rust toolchain (https://rustup.rs) and `git` on your PATH.
+
+```sh
+cargo install --path .
+```
+
+## Commands
+
+### `skillsync init <git-url> [--path <dir>] [--profile <name>]`
+
+Clone your skills repo (default location `~/.claude-skills`), write the local config, and link all auto-link skills. If the remote is empty, it scaffolds `skills/` plus a starter `manifest.yaml` and pushes them, so the first machine bootstraps the repo. Fails with a clear message if the target directory exists and is not a clone of that URL.
+
+### `skillsync sync`
+
+Pull the repo (`--ff-only`) and reconcile symlinks: create missing links for the effective auto-link set (manifest + profile), and remove links whose target skill no longer exists. Prints a `linked / removed / unchanged / unmanaged` summary.
+
+`sync` **refuses to run** if the repo has uncommitted changes under `skills/` or `manifest.yaml` — it lists exactly what is dirty and tells you to `skillsync push` (or discard) first. It never stashes, and it never removes a working link, even for opt-in skills you linked by hand.
+
+### `skillsync push [-m <message>]`
+
+Stage everything under `skills/` and `manifest.yaml`, commit (default message `skillsync: update <changed skill names>`), fast-forward from the remote if it moved, and push. If local and remote histories have diverged it aborts cleanly: nothing is pushed, your commit stays safe locally, and it tells you how to resolve (e.g. `git -C ~/.claude-skills pull --rebase`).
+
+### `skillsync add <name> [--no-auto-link]`
+
+Scaffold `skills/<name>/SKILL.md` with a frontmatter template, register the skill in the manifest (`auto_link: true` unless `--no-auto-link`), and link it. Names must be lowercase alphanumeric with hyphens. Reminds you to `skillsync push`.
+
+### `skillsync adopt <path> [--register]`
+
+Move an existing real skill directory (e.g. `~/.claude/skills/foo`) into the repo's `skills/` and leave a symlink behind at the original location, so nothing breaks. With `--register` it is also added to the manifest with `auto_link: true`. Refuses if the repo already has a skill with that name.
+
+### `skillsync link <skill>` / `skillsync unlink <skill>`
+
+Link an opt-in skill into `~/.claude/skills/`, or remove a managed link (the skill stays in the repo). Both refuse to touch anything they don't manage: a real directory or a symlink pointing outside the repo is never clobbered or removed.
+
+### `skillsync status`
+
+Repo path, active profile, git state (dirty files, ahead/behind), a per-skill link table (auto/opt-in, linked/broken), and any unmanaged entries.
+
+### `skillsync list`
+
+Every skill in the repo with its auto-link flag, link state, and the first line of its SKILL.md description.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | something you can fix (dirty tree, diverged history, name collision) — the message says how |
+| 2 | unexpected error (bug, I/O failure) |
+
+## Typical day
+
+```sh
+# machine A
+skillsync add zsh-tricks        # scaffold + link
+$EDITOR ~/.claude/skills/zsh-tricks/SKILL.md
+skillsync push
+
+# machine B
+skillsync sync                  # zsh-tricks appears, linked
+```
+
+## Design note: project links (planned, not in v1)
+
+`skillsync link <skill> --project [path]` will symlink a shared skill into a project's `.claude/skills/` and idempotently append the link path to that project's `.gitignore` (the symlink contains a machine-specific absolute path, so the link must stay out of the project repo while the skill content stays in the skills repo). The design lives in `src/project_link.rs` as a documented stub; it is deliberately unimplemented and untested in v1.
+
+## Development
+
+```sh
+cargo test                              # unit + integration tests
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+The integration tests in `tests/` drive the real binary against throwaway git remotes inside temp directories — no network and no access to your real `~/.claude`. See `ARCHITECTURE.md` for a plain-language tour of the code.
