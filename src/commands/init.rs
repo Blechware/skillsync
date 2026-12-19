@@ -1,22 +1,33 @@
-//! `skillsync init <git-url> [--path <dir>] [--profile <name>]`
+//! `skillsync init <git-url> [--path <dir>] [--profile <name>] [--target <name>]...`
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 
-use crate::config::{self, FileConfig, Settings};
+use crate::config::{self, Settings};
 use crate::git::GitRepo;
 use crate::manifest::Manifest;
 use crate::user_bail;
 
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     git_url: &str,
     path_flag: Option<PathBuf>,
     repo_flag: Option<PathBuf>,
     skills_dir_flag: Option<PathBuf>,
+    opencode_skills_dir_flag: Option<PathBuf>,
     profile: Option<String>,
+    target_names: &[String],
 ) -> Result<()> {
-    let (repo_path, skills_dir) = config::initial_paths(path_flag, repo_flag, skills_dir_flag)?;
+    let resolved = config::resolve_init(
+        path_flag,
+        repo_flag,
+        skills_dir_flag,
+        opencode_skills_dir_flag,
+        profile,
+        target_names,
+    )?;
+    let repo_path = resolved.repo_path;
 
     let repo = if repo_path.exists() {
         let existing = GitRepo::new(&repo_path);
@@ -60,14 +71,7 @@ pub fn run(
     }
 
     let config_path = config::config_file_path()?;
-    config::write_file_config(
-        &config_path,
-        &FileConfig {
-            repo_path: Some(repo_path.clone()),
-            claude_skills_dir: Some(skills_dir.clone()),
-            profile: profile.clone(),
-        },
-    )?;
+    config::write_file_config(&config_path, &resolved.file_config)?;
     println!("Wrote config to {}", config_path.display());
 
     // Link skills right away, like `skillsync sync` would (minus the pull -
@@ -76,15 +80,17 @@ pub fn run(
         repo_path: repo_path
             .canonicalize()
             .with_context(|| format!("could not resolve {}", repo_path.display()))?,
-        skills_dir,
-        profile,
+        targets: resolved.targets,
+        profile: resolved.profile,
     };
     let manifest = Manifest::load(&settings.manifest_path())?;
     super::warn_unregistered(&manifest, &settings.repo_skills_dir())?;
     let auto = manifest.effective_auto_link(settings.profile.as_deref())?;
-    let report =
-        crate::linker::reconcile(&settings.repo_skills_dir(), &settings.skills_dir, &auto)?;
-    super::print_report(&report);
+    for target in &settings.targets {
+        let report =
+            crate::linker::reconcile(&settings.repo_skills_dir(), &target.skills_dir, &auto)?;
+        super::print_report(&report, target.harness.name());
+    }
     println!("Done. Run `skillsync sync` any time to pull and re-link.");
     Ok(())
 }

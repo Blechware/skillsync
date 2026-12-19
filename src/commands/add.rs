@@ -21,7 +21,7 @@ pub fn run(settings: &Settings, name: &str, auto_link: bool) -> Result<()> {
     std::fs::write(
         skill_dir.join("SKILL.md"),
         format!(
-            "---\nname: {name}\ndescription: TODO - one line describing when Claude should use this skill\n---\n\n# {name}\n\nTODO: write the skill instructions here.\n"
+            "---\nname: {name}\ndescription: TODO - one line describing when the agent should use this skill\n---\n\n# {name}\n\nTODO: write the skill instructions here.\n"
         ),
     )?;
 
@@ -36,7 +36,7 @@ pub fn run(settings: &Settings, name: &str, auto_link: bool) -> Result<()> {
     );
     manifest.save(&manifest_path)?;
 
-    crate::commands::link::link(settings, name)?;
+    crate::commands::link::link(settings, name, &[])?;
 
     println!(
         "Created {} and registered it in the manifest (auto_link: {auto_link}).",

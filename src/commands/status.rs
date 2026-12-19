@@ -11,7 +11,14 @@ pub fn run(settings: &Settings) -> Result<()> {
     let repo = GitRepo::new(&settings.repo_path);
 
     println!("repo:      {}", settings.repo_path.display());
-    println!("skills dir: {}", settings.skills_dir.display());
+    println!("targets:");
+    for target in &settings.targets {
+        println!(
+            "  {}: {}",
+            target.harness.name(),
+            target.skills_dir.display()
+        );
+    }
     println!(
         "profile:   {}",
         settings.profile.as_deref().unwrap_or("(none)")
@@ -52,35 +59,33 @@ pub fn run(settings: &Settings) -> Result<()> {
             .get(&name)
             .map(|entry| if entry.auto_link { "auto" } else { "opt-in" })
             .unwrap_or("unregistered");
-        let state = match classify(&settings.skills_dir.join(&name), &repo_skills)? {
-            Entry::Missing => "not linked",
-            Entry::Managed { broken: false, .. } => "linked",
-            Entry::Managed { broken: true, .. } => "linked (broken)",
-            Entry::Unmanaged => "blocked (unmanaged entry in the way)",
-        };
-        println!("  {name:<30} {auto:<12} {state}");
+        let states = super::target_states(settings, &repo_skills, &name)?;
+        println!("  {name:<30} {auto:<12} {states}");
     }
 
-    // Anything in the skills dir that we do not manage.
-    let mut unmanaged = Vec::new();
-    if settings.skills_dir.is_dir() {
-        for entry in std::fs::read_dir(&settings.skills_dir)? {
-            let entry = entry?;
-            if classify(&entry.path(), &repo_skills)? == Entry::Unmanaged {
-                if let Some(name) = entry.file_name().to_str() {
-                    unmanaged.push(name.to_string());
+    // Anything in each target skills dir that we do not manage.
+    for target in &settings.targets {
+        let mut unmanaged = Vec::new();
+        if target.skills_dir.is_dir() {
+            for entry in std::fs::read_dir(&target.skills_dir)? {
+                let entry = entry?;
+                if classify(&entry.path(), &repo_skills)? == Entry::Unmanaged {
+                    if let Some(name) = entry.file_name().to_str() {
+                        unmanaged.push(name.to_string());
+                    }
                 }
             }
         }
-    }
-    unmanaged.sort();
-    if !unmanaged.is_empty() {
-        println!(
-            "\nunmanaged entries in {} (left alone):",
-            settings.skills_dir.display()
-        );
-        for name in unmanaged {
-            println!("  {name}");
+        unmanaged.sort();
+        if !unmanaged.is_empty() {
+            println!(
+                "\nunmanaged entries in {} ({}, left alone):",
+                target.skills_dir.display(),
+                target.harness.name()
+            );
+            for name in unmanaged {
+                println!("  {name}");
+            }
         }
     }
     Ok(())

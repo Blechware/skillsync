@@ -111,7 +111,7 @@ pub fn run(
     );
     manifest.save(&manifest_path)?;
 
-    crate::commands::link::link(settings, &name)?;
+    crate::commands::link::link(settings, &name, &[])?;
 
     println!("Imported '{name}' from {clone_url} (auto_link: {auto_link}).");
     println!("Refresh it later with `skillsync update {name}`. Run `skillsync push` to share it.");

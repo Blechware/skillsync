@@ -1,21 +1,26 @@
 //! Project-level skill links: `skillsync link <skill> --project [path]`.
 //!
-//! Links a shared skill into a project's `.claude/skills/` instead of the
-//! global `~/.claude/skills/`. Because the symlink contains a
-//! machine-specific absolute path, the link itself must never be committed
-//! to the project's repository - so linking also appends the link path to
-//! the project's `.gitignore`, idempotently. The skill content stays in
-//! the shared skills repo, as always.
+//! Links a shared skill into a project's target skills directory
+//! (`.claude/skills/` or `.opencode/skills/`) instead of the global one.
+//! Because the symlink contains a machine-specific absolute path, the link
+//! itself must never be committed to the project's repository - so linking
+//! also appends the link path to the project's `.gitignore`, idempotently.
+//! The skill content stays in the shared skills repo, as always.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use crate::config::Settings;
+use crate::config::{Harness, Settings};
 use crate::linker::{classify, create_link, Entry};
 use crate::user_bail;
 
-pub fn link(settings: &Settings, skill: &str, project: &Path) -> Result<()> {
+pub fn link(
+    settings: &Settings,
+    skill: &str,
+    project: &Path,
+    requested_targets: &[String],
+) -> Result<()> {
     let repo_skills = settings.repo_skills_dir();
     if !repo_skills.join(skill).is_dir() {
         user_bail!(
@@ -24,77 +29,124 @@ pub fn link(settings: &Settings, skill: &str, project: &Path) -> Result<()> {
         );
     }
 
+    let targets = settings.selected_targets(requested_targets)?;
     let root = project_root(project)?;
-    let project_skills = root.join(".claude").join("skills");
-    let link_path = project_skills.join(skill);
 
-    match classify(&link_path, &repo_skills)? {
-        Entry::Missing => {
-            create_link(&project_skills, &repo_skills, skill)?;
-            println!(
-                "Linked {} -> {}",
-                link_path.display(),
-                repo_skills.join(skill).display()
-            );
-        }
-        Entry::Managed { broken: false, .. } => {
-            println!("'{skill}' is already linked in this project.");
-        }
-        Entry::Managed { broken: true, .. } => {
-            std::fs::remove_file(&link_path)?;
-            create_link(&project_skills, &repo_skills, skill)?;
-            println!(
-                "Re-linked {} (the old link was broken).",
-                link_path.display()
-            );
-        }
-        Entry::Unmanaged => {
+    // Preflight every selected target before changing anything.
+    let mut planned = Vec::new();
+    for target in targets {
+        let project_skills = root.join(target.harness.project_dir());
+        let link_path = project_skills.join(skill);
+        let entry = classify(&link_path, &repo_skills)?;
+        if entry == Entry::Unmanaged {
             user_bail!(
-                "{} already exists and is not managed by skillsync (a real directory/file or a symlink pointing elsewhere).\nMove it aside first.",
+                "target '{}': {} already exists and is not managed by skillsync (a real directory/file or a symlink pointing elsewhere).\nMove it aside first.",
+                target.harness.name(),
                 link_path.display()
             );
+        }
+        planned.push((target, entry, project_skills, link_path));
+    }
+
+    // Create/re-point links for every selected target first.
+    for (target, entry, project_skills, link_path) in &planned {
+        match entry {
+            Entry::Missing => {
+                create_link(project_skills, &repo_skills, skill)?;
+                println!(
+                    "Linked {} -> {} ({})",
+                    link_path.display(),
+                    repo_skills.join(skill).display(),
+                    target.harness.name()
+                );
+            }
+            Entry::Managed { broken: false, .. } => {
+                println!(
+                    "'{skill}' is already linked in this project ({}).",
+                    target.harness.name()
+                );
+            }
+            Entry::Managed { broken: true, .. } => {
+                std::fs::remove_file(link_path)?;
+                create_link(project_skills, &repo_skills, skill)?;
+                println!(
+                    "Re-linked {} (the old link was broken).",
+                    link_path.display()
+                );
+            }
+            Entry::Unmanaged => {}
         }
     }
 
-    let entry = gitignore_entry(skill);
-    if gitignore_add(&root, &entry)? {
-        println!("Added '{entry}' to {}", root.join(".gitignore").display());
+    // Then make sure each target's link path is gitignored, idempotently.
+    for (target, _, _, _) in &planned {
+        let entry = gitignore_entry(target.harness, skill);
+        if gitignore_add(&root, &entry)? {
+            println!("Added '{entry}' to {}", root.join(".gitignore").display());
+        }
     }
     Ok(())
 }
 
-pub fn unlink(settings: &Settings, skill: &str, project: &Path) -> Result<()> {
+pub fn unlink(
+    settings: &Settings,
+    skill: &str,
+    project: &Path,
+    requested_targets: &[String],
+) -> Result<()> {
+    let repo_skills = settings.repo_skills_dir();
+    let targets = settings.selected_targets(requested_targets)?;
     let root = project_root(project)?;
-    let link_path = root.join(".claude").join("skills").join(skill);
 
-    match classify(&link_path, &settings.repo_skills_dir())? {
-        Entry::Managed { .. } => {
-            std::fs::remove_file(&link_path)?;
-            println!("Unlinked '{skill}' from {}.", root.display());
-        }
-        Entry::Missing => {
-            println!("'{skill}' is not linked in this project; nothing to do.");
-        }
-        Entry::Unmanaged => {
+    // Preflight every selected target before changing anything.
+    let mut planned = Vec::new();
+    for target in targets {
+        let link_path = root.join(target.harness.project_dir()).join(skill);
+        let entry = classify(&link_path, &repo_skills)?;
+        if entry == Entry::Unmanaged {
             user_bail!(
-                "{} is not managed by skillsync (a real directory/file or a symlink pointing elsewhere); refusing to remove it.",
+                "target '{}': {} is not managed by skillsync (a real directory/file or a symlink pointing elsewhere); refusing to remove it.\nMove it aside first if you no longer need it.",
+                target.harness.name(),
                 link_path.display()
             );
         }
+        planned.push((target, entry, link_path));
     }
 
-    let entry = gitignore_entry(skill);
-    if gitignore_remove(&root, &entry)? {
-        println!(
-            "Removed '{entry}' from {}",
-            root.join(".gitignore").display()
-        );
+    for (target, entry, link_path) in &planned {
+        match entry {
+            Entry::Managed { .. } => {
+                std::fs::remove_file(link_path)?;
+                println!(
+                    "Unlinked '{skill}' from {} ({}).",
+                    root.display(),
+                    target.harness.name()
+                );
+            }
+            Entry::Missing => {
+                println!(
+                    "'{skill}' is not linked in this project ({}); nothing to do.",
+                    target.harness.name()
+                );
+            }
+            Entry::Unmanaged => {}
+        }
+    }
+
+    for (target, _, _) in &planned {
+        let entry = gitignore_entry(target.harness, skill);
+        if gitignore_remove(&root, &entry)? {
+            println!(
+                "Removed '{entry}' from {}",
+                root.join(".gitignore").display()
+            );
+        }
     }
     Ok(())
 }
 
-fn gitignore_entry(skill: &str) -> String {
-    format!(".claude/skills/{skill}")
+fn gitignore_entry(harness: Harness, skill: &str) -> String {
+    format!("{}/{skill}", harness.project_dir())
 }
 
 /// The project root: walk up from `start` to the nearest directory that
@@ -169,6 +221,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gitignore_entry_uses_each_harnesses_project_dir() {
+        assert_eq!(
+            gitignore_entry(Harness::Claude, "shared-skill"),
+            ".claude/skills/shared-skill"
+        );
+        assert_eq!(
+            gitignore_entry(Harness::Opencode, "shared-skill"),
+            ".opencode/skills/shared-skill"
+        );
+    }
+
+    #[test]
+    fn harness_project_dirs_are_distinct() {
+        assert_eq!(Harness::Claude.project_dir(), ".claude/skills");
+        assert_eq!(Harness::Opencode.project_dir(), ".opencode/skills");
+    }
+
+    #[test]
     fn gitignore_is_created_with_the_entry_when_missing() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(gitignore_add(tmp.path(), ".claude/skills/foo").unwrap());
@@ -211,6 +281,16 @@ mod tests {
         assert_eq!(text, "node_modules\n/dist\n");
         // Removing again changes nothing.
         assert!(!gitignore_remove(tmp.path(), ".claude/skills/foo").unwrap());
+    }
+
+    #[test]
+    fn gitignore_lines_for_different_targets_are_independent() {
+        let tmp = tempfile::tempdir().unwrap();
+        gitignore_add(tmp.path(), ".claude/skills/foo").unwrap();
+        gitignore_add(tmp.path(), ".opencode/skills/foo").unwrap();
+        assert!(gitignore_remove(tmp.path(), ".opencode/skills/foo").unwrap());
+        let text = std::fs::read_to_string(tmp.path().join(".gitignore")).unwrap();
+        assert_eq!(text, ".claude/skills/foo\n");
     }
 
     #[test]

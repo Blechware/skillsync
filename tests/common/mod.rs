@@ -29,6 +29,7 @@ pub struct World {
     pub remote: PathBuf,
     pub repo: PathBuf,
     pub skills_dir: PathBuf,
+    pub opencode_skills_dir: PathBuf,
 }
 
 impl World {
@@ -47,6 +48,7 @@ impl World {
             remote: root.join("remote.git"),
             repo: root.join("repo"),
             skills_dir: home.join(".claude").join("skills"),
+            opencode_skills_dir: home.join(".config").join("opencode").join("skills"),
             root: root.clone(),
             home,
             _tmp: tmp,
@@ -67,20 +69,53 @@ impl World {
             .env_remove("XDG_CONFIG_HOME")
             .env_remove("SKILLSYNC_REPO")
             .env_remove("SKILLSYNC_SKILLS_DIR")
+            .env_remove("SKILLSYNC_OPENCODE_SKILLS_DIR")
             .args(args);
         cmd
     }
 
     /// Run `skillsync init` against the test remote; panic if it fails.
     pub fn init(&self) {
-        self.skillsync(&[
-            "init",
-            &self.remote_url(),
-            "--path",
-            self.repo.to_str().unwrap(),
-        ])
-        .assert()
-        .success();
+        self.init_with_targets(&[]);
+    }
+
+    /// Run `skillsync init` with one `--target` flag per entry.
+    pub fn init_with_targets(&self, targets: &[&str]) {
+        let mut args: Vec<String> = vec![
+            "init".to_string(),
+            self.remote_url(),
+            "--path".to_string(),
+            self.repo.to_string_lossy().into_owned(),
+        ];
+        for target in targets {
+            args.push("--target".to_string());
+            args.push(target.to_string());
+        }
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.skillsync(&refs).assert().success();
+    }
+
+    /// Rewrite `targets` in the machine-local config file.
+    pub fn set_config_targets(&self, targets: &[&str]) {
+        let path = self.config_file();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut value: toml::Value = toml::from_str(&text).unwrap();
+        let table = value.as_table_mut().unwrap();
+        table.insert(
+            "targets".to_string(),
+            toml::Value::Array(
+                targets
+                    .iter()
+                    .map(|t| toml::Value::String(t.to_string()))
+                    .collect(),
+            ),
+        );
+        std::fs::write(&path, toml::to_string(&value).unwrap()).unwrap();
+    }
+
+    /// Turn on the OpenCode target in an existing config (alongside Claude).
+    pub fn enable_opencode_target(&self) {
+        self.set_config_targets(&["claude", "opencode"]);
     }
 
     /// Run a git command in `dir` with the isolated HOME; panic on failure.
@@ -141,9 +176,9 @@ impl World {
         self.skills_dir.join(name)
     }
 
-    /// Is `<skills_dir>/<name>` a working symlink into the repo's skills/?
-    pub fn is_linked(&self, name: &str) -> bool {
-        let link = self.link_path(name);
+    /// Is `<dir>/<name>` a working symlink into the repo's skills/?
+    pub fn is_linked_in(&self, dir: &Path, name: &str) -> bool {
+        let link = dir.join(name);
         let is_symlink = link
             .symlink_metadata()
             .map(|m| m.file_type().is_symlink())
@@ -153,6 +188,11 @@ impl World {
         }
         let dest = std::fs::read_link(&link).unwrap();
         dest.starts_with(self.repo.canonicalize().unwrap().join("skills")) && dest.exists()
+    }
+
+    /// Is `<claude_skills_dir>/<name>` a working symlink into the repo?
+    pub fn is_linked(&self, name: &str) -> bool {
+        self.is_linked_in(&self.skills_dir, name)
     }
 
     /// The machine-local config file written by `init`.

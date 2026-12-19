@@ -4,7 +4,6 @@
 use anyhow::Result;
 
 use crate::config::Settings;
-use crate::linker::{classify, Entry};
 use crate::manifest::{list_skill_dirs, Manifest};
 use crate::skillmd::skill_description;
 
@@ -25,13 +24,10 @@ pub fn run(settings: &Settings) -> Result<()> {
             .get(&name)
             .map(|entry| if entry.auto_link { "auto" } else { "opt-in" })
             .unwrap_or("unregistered");
-        let linked = match classify(&settings.skills_dir.join(&name), &repo_skills)? {
-            Entry::Managed { broken: false, .. } => "linked",
-            _ => "not linked",
-        };
+        let states = super::target_states(settings, &repo_skills, &name)?;
         let description = skill_description(&repo_skills.join(&name))
             .unwrap_or_else(|| "(no description)".into());
-        println!("{name:<30} {auto:<12} {linked:<11} {description}");
+        println!("{name:<30} {auto:<12} {states:<25} {description}");
     }
     Ok(())
 }

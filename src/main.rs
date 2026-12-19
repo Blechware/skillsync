@@ -1,4 +1,4 @@
-//! skillsync - sync Claude Code skills across machines via git + symlinks.
+//! skillsync - sync Claude Code and OpenCode skills across machines via git + symlinks.
 
 mod commands;
 mod config;
@@ -20,7 +20,7 @@ use crate::errors::UserError;
 #[command(
     name = "skillsync",
     version,
-    about = "Sync Claude Code skills across machines via a git repo and symlinks"
+    about = "Sync Claude Code and OpenCode skills across machines via a git repo and symlinks"
 )]
 struct Cli {
     /// Path of the skills repo (overrides config and SKILLSYNC_REPO)
@@ -30,6 +30,10 @@ struct Cli {
     /// Path of the Claude skills dir (overrides config and SKILLSYNC_SKILLS_DIR)
     #[arg(long, global = true, value_name = "DIR")]
     skills_dir: Option<PathBuf>,
+
+    /// Path of the OpenCode skills dir (overrides config and SKILLSYNC_OPENCODE_SKILLS_DIR)
+    #[arg(long, global = true, value_name = "DIR")]
+    opencode_skills_dir: Option<PathBuf>,
 
     #[command(subcommand)]
     command: Command,
@@ -47,6 +51,9 @@ enum Command {
         /// Manifest profile to activate on this machine
         #[arg(long, value_name = "NAME")]
         profile: Option<String>,
+        /// Enable a target harness (repeatable; default: claude)
+        #[arg(long = "target", value_name = "NAME", action = clap::ArgAction::Append)]
+        target: Vec<String>,
     },
     /// Pull the repo and reconcile symlinks
     Sync,
@@ -95,17 +102,23 @@ enum Command {
     Link {
         /// Skill name
         skill: String,
-        /// Link into a project's .claude/skills/ instead (default: current dir)
+        /// Link into a project's .claude/skills/ or .opencode/skills/ instead (default: current dir)
         #[arg(long, value_name = "PATH", num_args = 0..=1, default_missing_value = ".")]
         project: Option<PathBuf>,
+        /// Target harness to link (repeatable; default: all enabled targets)
+        #[arg(long = "target", value_name = "NAME", action = clap::ArgAction::Append)]
+        target: Vec<String>,
     },
-    /// Remove a managed symlink from the Claude skills dir
+    /// Remove a managed symlink from a target skills dir
     Unlink {
         /// Skill name
         skill: String,
-        /// Unlink from a project's .claude/skills/ instead (default: current dir)
+        /// Unlink from a project's .claude/skills/ or .opencode/skills/ instead (default: current dir)
         #[arg(long, value_name = "PATH", num_args = 0..=1, default_missing_value = ".")]
         project: Option<PathBuf>,
+        /// Target harness to unlink (repeatable; default: all enabled targets)
+        #[arg(long = "target", value_name = "NAME", action = clap::ArgAction::Append)]
+        target: Vec<String>,
     },
     /// Show repo, git, and link state
     Status,
@@ -135,61 +148,97 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             git_url,
             path,
             profile,
-        } => commands::init::run(&git_url, path, cli.repo, cli.skills_dir, profile),
-        Command::Sync => commands::sync::run(&settings(&cli.repo, &cli.skills_dir)?),
-        Command::Push { message } => {
-            commands::push::run(&settings(&cli.repo, &cli.skills_dir)?, message.as_deref())
-        }
+            target,
+        } => commands::init::run(
+            &git_url,
+            path,
+            cli.repo,
+            cli.skills_dir,
+            cli.opencode_skills_dir,
+            profile,
+            &target,
+        ),
+        Command::Sync => commands::sync::run(&settings(
+            &cli.repo,
+            &cli.skills_dir,
+            &cli.opencode_skills_dir,
+        )?),
+        Command::Push { message } => commands::push::run(
+            &settings(&cli.repo, &cli.skills_dir, &cli.opencode_skills_dir)?,
+            message.as_deref(),
+        ),
         Command::Add {
             ref name,
             no_auto_link,
-        } => commands::add::run(&settings(&cli.repo, &cli.skills_dir)?, name, !no_auto_link),
+        } => commands::add::run(
+            &settings(&cli.repo, &cli.skills_dir, &cli.opencode_skills_dir)?,
+            name,
+            !no_auto_link,
+        ),
         Command::Import {
             ref url,
             ref name,
             ref path,
             no_auto_link,
         } => commands::import::run(
-            &settings(&cli.repo, &cli.skills_dir)?,
+            &settings(&cli.repo, &cli.skills_dir, &cli.opencode_skills_dir)?,
             url,
             name.as_deref(),
             path.as_deref(),
             !no_auto_link,
         ),
-        Command::Update { ref skill } => {
-            commands::update::run(&settings(&cli.repo, &cli.skills_dir)?, skill)
-        }
-        Command::Adopt { ref path, register } => {
-            commands::adopt::run(&settings(&cli.repo, &cli.skills_dir)?, path, register)
-        }
+        Command::Update { ref skill } => commands::update::run(
+            &settings(&cli.repo, &cli.skills_dir, &cli.opencode_skills_dir)?,
+            skill,
+        ),
+        Command::Adopt { ref path, register } => commands::adopt::run(
+            &settings(&cli.repo, &cli.skills_dir, &cli.opencode_skills_dir)?,
+            path,
+            register,
+        ),
         Command::Link {
             ref skill,
             ref project,
+            ref target,
         } => {
-            let settings = settings(&cli.repo, &cli.skills_dir)?;
+            let settings = settings(&cli.repo, &cli.skills_dir, &cli.opencode_skills_dir)?;
             match project {
-                Some(path) => project_link::link(&settings, skill, path),
-                None => commands::link::link(&settings, skill),
+                Some(path) => project_link::link(&settings, skill, path, target),
+                None => commands::link::link(&settings, skill, target),
             }
         }
         Command::Unlink {
             ref skill,
             ref project,
+            ref target,
         } => {
-            let settings = settings(&cli.repo, &cli.skills_dir)?;
+            let settings = settings(&cli.repo, &cli.skills_dir, &cli.opencode_skills_dir)?;
             match project {
-                Some(path) => project_link::unlink(&settings, skill, path),
-                None => commands::link::unlink(&settings, skill),
+                Some(path) => project_link::unlink(&settings, skill, path, target),
+                None => commands::link::unlink(&settings, skill, target),
             }
         }
-        Command::Status => commands::status::run(&settings(&cli.repo, &cli.skills_dir)?),
-        Command::List => commands::list::run(&settings(&cli.repo, &cli.skills_dir)?),
+        Command::Status => commands::status::run(&settings(
+            &cli.repo,
+            &cli.skills_dir,
+            &cli.opencode_skills_dir,
+        )?),
+        Command::List => commands::list::run(&settings(
+            &cli.repo,
+            &cli.skills_dir,
+            &cli.opencode_skills_dir,
+        )?),
     }
 }
 
 fn settings(
     repo: &Option<PathBuf>,
     skills_dir: &Option<PathBuf>,
+    opencode_skills_dir: &Option<PathBuf>,
 ) -> anyhow::Result<config::Settings> {
-    config::load_settings(repo.clone(), skills_dir.clone())
+    config::load_settings(
+        repo.clone(),
+        skills_dir.clone(),
+        opencode_skills_dir.clone(),
+    )
 }

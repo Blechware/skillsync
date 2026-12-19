@@ -2,7 +2,7 @@
 name = "skillsync"
 version = "0.1.0"
 edition = "2021"
-description = "Sync Claude Code skills across machines via a git repo and symlinks"
+description = "Sync Claude Code and OpenCode skills across machines via a git repo and symlinks"
 license = "MIT"
 
 [dependencies]

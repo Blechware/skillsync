@@ -1,6 +1,6 @@
 # skillsync
 
-Sync your personal [Claude Code](https://claude.com/claude-code) skills across machines with a single git repository as the source of truth.
+Sync your personal [Claude Code](https://claude.com/claude-code) and [OpenCode](https://opencode.ai) skills across machines with a single git repository as the source of truth.
 
 ## The mental model
 
@@ -22,15 +22,17 @@ Sync your personal [Claude Code](https://claude.com/claude-code) skills across m
     manifest.yaml
               ▲
               │  symlinks (never copies)
-  ~/.claude/skills/
+  ~/.claude/skills/            ← claude target (default)
+  ~/.config/opencode/skills/   ← opencode target (optional)
     pdf-tricks         → ~/.claude-skills/skills/pdf-tricks
     laravel-conventions→ ~/.claude-skills/skills/laravel-conventions
     my-private-skill/  ← a real directory: skillsync never touches it
 ```
 
-- **The repo is the source of truth.** Every linked skill in `~/.claude/skills/` is a symlink into the repo's working tree. Editing a skill (by hand or by Claude) edits the repo directly; `skillsync push` publishes it, `skillsync sync` on another machine picks it up.
+- **The repo is the source of truth.** Every linked skill in a target skills directory is a symlink into the repo's working tree. Editing a skill (by hand or by an agent) edits the repo directly; `skillsync push` publishes it, `skillsync sync` on another machine picks it up.
+- **Targets are agent harnesses.** A target is just a harness's native skills directory: `claude` means `~/.claude/skills/` and `opencode` means `$XDG_CONFIG_HOME/opencode/skills/` (falling back to `~/.config/opencode/skills/`). Every effective auto-link skill — and every opt-in skill you link — is linked into every enabled target. Machines that do not enable `opencode` behave exactly as they always have (Claude only).
 - **Symlinks only, never copies.** There is exactly one copy of each skill per machine, so nothing can drift. (v1 targets Linux and macOS.)
-- **Unmanaged entries are sacred.** Anything in `~/.claude/skills/` that is a real directory, a regular file, or a symlink pointing somewhere else is reported as "unmanaged" and never created, modified, or deleted by skillsync.
+- **Unmanaged entries are sacred.** Anything in a target skills directory that is a real directory, a regular file, or a symlink pointing somewhere else is reported as "unmanaged" and never created, modified, or deleted by skillsync. This rule applies independently to each target directory.
 
 ### manifest.yaml
 
@@ -54,13 +56,17 @@ A machine activates a profile in its local config (or with `skillsync init --pro
 
 ### Local config
 
-`init` writes `~/.config/skillsync/config.toml`:
+`init` writes `~/.config/skillsync/config.toml` (or under `$XDG_CONFIG_HOME`):
 
 ```toml
 repo_path = "/home/you/.claude-skills"
+profile = "work"                 # optional
+targets = ["claude", "opencode"] # absent → ["claude"]
 claude_skills_dir = "/home/you/.claude/skills"
-profile = "work"   # optional
+opencode_skills_dir = "/home/you/.config/opencode/skills"
 ```
+
+`targets` selects which harnesses this machine manages. If the key is absent (old configs), it defaults to `["claude"]`, so existing machines see no behaviour change. Target names are validated, deduplicated, and kept in canonical order (`claude` then `opencode`).
 
 Paths can be overridden per invocation; precedence is **flag > environment variable > config file > default**:
 
@@ -68,6 +74,9 @@ Paths can be overridden per invocation; precedence is **flag > environment varia
 |---|---|---|---|
 | repo path | `--repo` (or `init --path`) | `SKILLSYNC_REPO` | `~/.claude-skills` |
 | Claude skills dir | `--skills-dir` | `SKILLSYNC_SKILLS_DIR` | `~/.claude/skills` |
+| OpenCode skills dir | `--opencode-skills-dir` | `SKILLSYNC_OPENCODE_SKILLS_DIR` | `$XDG_CONFIG_HOME/opencode/skills`, else `~/.config/opencode/skills` |
+
+Passing `--opencode-skills-dir` while `opencode` is not among the enabled targets is an error telling you to run `init --target opencode` (or add it to `targets` in the config).
 
 ## Install
 
@@ -110,28 +119,95 @@ cargo install --git https://github.com/Blechware/skillsync
 
 # 3. clone your skills repo and link everything
 skillsync init git@github.com:Blechware/claude-skills.git
+
+# ...or enable OpenCode's native target as well:
+skillsync init git@github.com:Blechware/claude-skills.git --target claude --target opencode
 ```
 
 `init` clones the repo to `~/.claude-skills`, writes the local config, and
-symlinks every `auto_link: true` skill into `~/.claude/skills/` — Claude
-Code picks them up immediately. If this machine should use a profile from
-the manifest, pass it: `skillsync init <url> --profile work`.
+symlinks every `auto_link: true` skill into each enabled target's skills
+directory — Claude Code picks them up immediately. If this machine should
+use a profile from the manifest, pass it: `skillsync init <url> --profile work`.
+Re-running `init` without flags preserves existing config values (targets,
+profile, repo path, and directory overrides) for anything you omit.
 
 From then on the routine is: `skillsync sync` to pull what you changed
 elsewhere, `skillsync push` after editing skills here. If the machine
-already has skills as real directories in `~/.claude/skills/`, move each
-one into the shared repo with `skillsync adopt ~/.claude/skills/<name>
---register` and push.
+already has skills as real directories in a target skills dir, move each
+one into the shared repo with `skillsync adopt <path> --register` and push.
+
+## OpenCode
+
+### Zero-config compatibility
+
+Existing Claude Code links already work in OpenCode without enabling anything:
+OpenCode reads `~/.claude/skills/` as a compatibility location. A machine that
+only runs the default `claude` target keeps working as before.
+
+### Enabling the native OpenCode target
+
+To manage OpenCode's native directory too — so both harnesses get the exact
+same managed symlink set — enable it at init time:
+
+```sh
+skillsync init <git-url> --target claude --target opencode
+```
+
+or add it to an existing config file and run `skillsync sync`:
+
+```toml
+targets = ["claude", "opencode"]
+```
+
+`sync` and `init` then reconcile every enabled target, printing one summary
+block per target (`claude:` / `opencode:`). The default OpenCode directory is
+`$XDG_CONFIG_HOME/opencode/skills`, or `~/.config/opencode/skills` when
+`XDG_CONFIG_HOME` is unset. Override it with `--opencode-skills-dir` or
+`SKILLSYNC_OPENCODE_SKILLS_DIR`.
+
+`link`, `unlink`, and their `--project` variants accept repeatable `--target`
+flags; without one they act on every enabled target. With `--project`, the
+OpenCode target links into `<project>/.opencode/skills/<skill>` and adds
+`.opencode/skills/<skill>` to the project's `.gitignore` independently from
+`.claude/skills/<skill>`.
+
+```sh
+skillsync link laravel-conventions --target opencode
+skillsync link laravel-conventions --project --target opencode
+```
+
+`--target X` is rejected when `X` is unknown or not enabled in the local
+config, with a message naming the enabled targets and the next command to run.
+Disabling a target in config stops reconciling it but leaves existing links on
+disk alone; re-enable it to clean them up with `unlink --target`, or remove
+the symlinks by hand.
+
+### OpenCode skill compatibility notes
+
+- **Directory name is the skill ID.** OpenCode identifies skills by their
+  directory name, which is why skillsync validates lowercase-hyphen names and
+  uses the same directory name in every target.
+- **A description is required to advertise a skill.** Fill in the `description`
+  frontmatter field (the `add` template includes a placeholder); without one
+  OpenCode may not show the skill.
+- **Claude-only frontmatter is ignored.** Shared guidance belongs in
+  `SKILL.md`; harness-specific controls stay in frontmatter (OpenCode supports
+  its own controls such as `metadata.opencode/autoinvoke: false` and
+  `disable-model-invocation`).
+- **Native dirs win over compatibility dirs.** If the same skill ID appears in
+  both a native OpenCode skills directory and a compatibility location like
+  `~/.claude/skills/`, OpenCode prefers the native directory. Keeping the two
+  in sync via the `opencode` target avoids surprising duplicates.
 
 ## Commands
 
-### `skillsync init <git-url> [--path <dir>] [--profile <name>]`
+### `skillsync init <git-url> [--path <dir>] [--profile <name>] [--target <name>]...`
 
-Clone your skills repo (default location `~/.claude-skills`), write the local config, and link all auto-link skills. If the remote is empty, it scaffolds `skills/` plus a starter `manifest.yaml` and pushes them, so the first machine bootstraps the repo. Fails with a clear message if the target directory exists and is not a clone of that URL.
+Clone your skills repo (default location `~/.claude-skills`), write the local config, and link all auto-link skills into every enabled target. `--target` is repeatable: omit it on a fresh install for the default `["claude"]`; pass `--target claude --target opencode` to enable both. Re-running `init` preserves values you omit (targets, profile, directory overrides). If the remote is empty, it scaffolds `skills/` plus a starter `manifest.yaml` and pushes them, so the first machine bootstraps the repo. Fails with a clear message if the target directory exists and is not a clone of that URL.
 
 ### `skillsync sync`
 
-Pull the repo (`--ff-only`) and reconcile symlinks: create missing links for the effective auto-link set (manifest + profile), and remove links whose target skill no longer exists. Prints a `linked / removed / unchanged / unmanaged` summary.
+Pull the repo (`--ff-only`) and reconcile symlinks in every enabled target: create missing links for the effective auto-link set (manifest + profile), remove links whose target skill no longer exists, and report unmanaged entries per target. Prints a `linked / removed / unchanged / unmanaged` summary block labeled with each target (`claude:` / `opencode:`).
 
 `sync` **refuses to run** if the repo has uncommitted changes under `skills/` or `manifest.yaml` — it lists exactly what is dirty and tells you to `skillsync push` (or discard) first. It never stashes, and it never removes a working link, even for opt-in skills you linked by hand.
 
@@ -141,7 +217,7 @@ Stage everything under `skills/` and `manifest.yaml`, commit (default message `s
 
 ### `skillsync add <name> [--no-auto-link]`
 
-Scaffold `skills/<name>/SKILL.md` with a frontmatter template, register the skill in the manifest (`auto_link: true` unless `--no-auto-link`), and link it. Names must be lowercase alphanumeric with hyphens. Reminds you to `skillsync push`.
+Scaffold `skills/<name>/SKILL.md` with a frontmatter template, register the skill in the manifest (`auto_link: true` unless `--no-auto-link`), and link it into every enabled target. Names must be lowercase alphanumeric with hyphens. Reminds you to `skillsync push`.
 
 ### `skillsync import <git-url> [--name <n>] [--path <subdir>] [--no-auto-link]`
 
@@ -168,35 +244,36 @@ Re-fetch an imported skill from its recorded `source` URL and replace the vendor
 
 ### `skillsync adopt <path> [--register]`
 
-Move an existing real skill directory (e.g. `~/.claude/skills/foo`) into the repo's `skills/` and leave a symlink behind at the original location, so nothing breaks. With `--register` it is also added to the manifest with `auto_link: true`. Refuses if the repo already has a skill with that name.
+Move an existing real skill directory (e.g. `~/.claude/skills/foo` or `~/.config/opencode/skills/foo`) into the repo's `skills/` and leave a symlink behind at the original location, so nothing breaks. With `--register` it is also added to the manifest with `auto_link: true`. Refuses if the repo already has a skill with that name.
 
-### `skillsync link <skill>` / `skillsync unlink <skill>`
+### `skillsync link <skill> [--target <name>]...` / `skillsync unlink <skill> [--target <name>]...`
 
-Link an opt-in skill into `~/.claude/skills/`, or remove a managed link (the skill stays in the repo). Both refuse to touch anything they don't manage: a real directory or a symlink pointing outside the repo is never clobbered or removed.
+Link an opt-in skill into every enabled target (or only the `--target`s named), or remove managed links (the skill stays in the repo). All targets are preflighted before anything changes, so one blocked target leaves no partial links behind. Both refuse to touch anything they don't manage: a real directory or a symlink pointing outside the repo is never clobbered or removed.
 
-### `skillsync link <skill> --project [path]` / `skillsync unlink <skill> --project [path]`
+### `skillsync link <skill> --project [path] [--target <name>]...` / `skillsync unlink <skill> --project [path] [--target <name>]...`
 
-Link a shared skill into a **project's** `.claude/skills/` instead of the global directory. The path defaults to the current directory and is walked up to the nearest `.git`, so it works from anywhere inside the project. Because the symlink contains a machine-specific absolute path, it must never be committed: `link --project` also appends `.claude/skills/<skill>` to the project's `.gitignore` (idempotently — no duplicates, existing lines untouched, file created if missing). `unlink --project` removes the link and the `.gitignore` line again. The same refuse-to-clobber rules apply as for global links.
+Link a shared skill into a **project's** `.claude/skills/` and/or `.opencode/skills/` instead of the global directories. The path defaults to the current directory and is walked up to the nearest `.git`, so it works from anywhere inside the project. Because the symlink contains a machine-specific absolute path, it must never be committed: `link --project` also appends each selected target's link path (`.claude/skills/<skill>` / `.opencode/skills/<skill>`) to the project's `.gitignore` (idempotently — no duplicates, existing lines untouched, file created if missing). `unlink --project` removes only the selected target's link and its own `.gitignore` line. The same refuse-to-clobber rules apply, preflighted across all selected targets.
 
 ```sh
 cd ~/code/my-laravel-app
 skillsync link laravel-conventions --project
+skillsync link laravel-conventions --project --target opencode
 ```
 
 ### `skillsync status`
 
-Repo path, active profile, git state (dirty files, ahead/behind), a per-skill link table (auto/opt-in, linked/broken), and any unmanaged entries.
+Repo path, enabled targets (name + directory), active profile, git state (dirty files, ahead/behind), a per-skill table with state for each target (`claude:linked opencode:linked`, `…:not linked`, `…:linked (broken)`, `…:blocked (unmanaged entry in the way)`), and unmanaged entries per target directory.
 
 ### `skillsync list`
 
-Every skill in the repo with its auto-link flag, link state, and the first line of its SKILL.md description.
+Every skill in the repo with its auto-link flag, per-target link state (`claude:linked`, `opencode:not linked`, …), and the first line of its SKILL.md description.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | something you can fix (dirty tree, diverged history, name collision) — the message says how |
+| 1 | something you can fix (dirty tree, diverged history, name collision, disabled target) — the message says how |
 | 2 | unexpected error (bug, I/O failure) |
 
 ## Typical day
@@ -219,4 +296,4 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-The integration tests in `tests/` drive the real binary against throwaway git remotes inside temp directories — no network and no access to your real `~/.claude`. See `ARCHITECTURE.md` for a plain-language tour of the code.
+The integration tests in `tests/` drive the real binary against throwaway git remotes inside temp directories — no network and no access to your real `~/.claude` or OpenCode config. `tests/opencode_test.rs` covers the multi-target behaviour; the original Claude-only suite stays unchanged as the compatibility guarantee. See `ARCHITECTURE.md` for a plain-language tour of the code.

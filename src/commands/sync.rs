@@ -47,8 +47,10 @@ pub fn run(settings: &Settings) -> Result<()> {
     if let Some(profile) = &settings.profile {
         println!("profile:   {profile}");
     }
-    let report =
-        crate::linker::reconcile(&settings.repo_skills_dir(), &settings.skills_dir, &auto)?;
-    super::print_report(&report);
+    for target in &settings.targets {
+        let report =
+            crate::linker::reconcile(&settings.repo_skills_dir(), &target.skills_dir, &auto)?;
+        super::print_report(&report, target.harness.name());
+    }
     Ok(())
 }

@@ -28,8 +28,14 @@ Guidance for Claude Code when working in this repository.
 - **Symlinks only, never copy skill content.** v1 targets Linux/macOS.
 - The project-link feature (`link <skill> --project [path]`) is implemented
   in `src/project_link.rs` (originally a v1 design stub): it links into a
-  project's `.claude/skills/` and keeps the project's `.gitignore` in sync,
-  idempotently. Tests live in `tests/project_link_test.rs`.
+  project's `.claude/skills/` or `.opencode/skills/` and keeps the project's
+  `.gitignore` in sync, idempotently. Tests live in `tests/project_link_test.rs`.
+- Multi-target support (Claude Code + OpenCode) lives in `src/config.rs`
+  (`Harness`, `TargetSettings`, `Settings::targets`/`selected_targets()`,
+  `resolve_init`). Commands loop over enabled targets; `src/linker.rs` stays
+  target-agnostic. OpenCode integration tests live in
+  `tests/opencode_test.rs`; unit tests are in `src/config.rs` and
+  `src/project_link.rs`.
 
 ## Original specification
 
